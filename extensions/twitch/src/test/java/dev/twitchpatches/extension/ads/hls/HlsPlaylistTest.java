@@ -48,7 +48,7 @@ public final class HlsPlaylistTest {
         assertFalse(HlsPlaylist.parse("#EXTM3U\n#EXTINF:2,\nhttps://evil.test/x.ts\n", BASE).supported);
     }
 
-    @Test public void exactQualityBeforeLowerNeverChangesCodec() {
+    @Test public void exactQualityBeforeLowerPrefersSameCodec() {
         String prefix = "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=9000000,RESOLUTION=1920x1080,FRAME-RATE=60,CODECS=\"avc1.64002A\"\n";
         Variant original = HlsPlaylist.parse(prefix + "main.m3u8\n", BASE).variants.get(0);
         HlsPlaylist backup = HlsPlaylist.parse("#EXTM3U\n" +
@@ -56,8 +56,24 @@ public final class HlsPlaylistTest {
                 "#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,FRAME-RATE=60,CODECS=\"avc1.64001F\"\n720.m3u8\n", BASE);
         assertNull(Variant.match(backup.variants, original, false));
         assertEquals(720, Variant.match(backup.variants, original, true).height);
-        assertNull(Variant.match(backup.variants, HlsPlaylist.parse(prefix.replace("avc1.64002A", "av01.0.08M.08") +
-                "av1.m3u8\n", BASE).variants.get(0), true));
+        Variant av1 = HlsPlaylist.parse(prefix.replace("avc1.64002A", "av01.0.08M.08") + "av1.m3u8\n", BASE).variants.get(0);
+        assertNull(Variant.match(backup.variants, av1, false));
+        // Lurk fork: another codec only as the lower fallback, never above the played height.
+        assertEquals("avc1", Variant.match(backup.variants, av1, true).codec);
+        assertEquals(720, Variant.match(backup.variants, av1, true).height);
+    }
+
+    @Test public void signedInHevcFallsBackToBestAnonymousAvc() {
+        Variant hevc = HlsPlaylist.parse("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=12000000,RESOLUTION=2560x1440," +
+                "FRAME-RATE=60,CODECS=\"hev1.1.6.L150.B0,mp4a.40.2\"\nsource.m3u8\n", BASE).variants.get(0);
+        HlsPlaylist anonymous = HlsPlaylist.parse("#EXTM3U\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=1920x1080,FRAME-RATE=60,CODECS=\"avc1.64002A,mp4a.40.2\"\n1080.m3u8\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=3000000,RESOLUTION=1280x720,FRAME-RATE=60,CODECS=\"avc1.64001F,mp4a.40.2\"\n720.m3u8\n" +
+                "#EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS=\"mp4a.40.2\"\naudio.m3u8\n", BASE);
+        assertNull(Variant.match(anonymous.variants, hevc, false));
+        Variant fallback = Variant.match(anonymous.variants, hevc, true);
+        assertEquals(1080, fallback.height);
+        assertEquals("avc1", fallback.codec);
     }
 
     @Test public void twitchLookaheadCarriesBroadcastNumbersWithoutBecomingPlayableSegments() {

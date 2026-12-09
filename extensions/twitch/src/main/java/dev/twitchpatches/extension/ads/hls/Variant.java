@@ -38,9 +38,17 @@ public final class Variant {
     }
 
     public static Variant match(List<Variant> variants, Variant original, boolean allowLower) {
+        Variant same = match(variants, original, allowLower, true);
+        // Lurk fork: 1440p HEVC is offered only to signed-in viewers, so anonymous and proxied backups have no
+        // HEVC rendition. As a lower fallback, take the best other video codec; the switch is marked as a
+        // discontinuity with its own map, like Twitch's own H.264 ads in an HEVC stream.
+        return same != null || !allowLower || original.height == 0 ? same : match(variants, original, true, false);
+    }
+
+    private static Variant match(List<Variant> variants, Variant original, boolean allowLower, boolean sameCodec) {
         Variant best = null;
         for (Variant candidate : variants) {
-            if (!candidate.codec.equals(original.codec) || candidate.height > original.height ||
+            if ((sameCodec && !candidate.codec.equals(original.codec)) || candidate.height > original.height ||
                     (original.height == 0) != (candidate.height == 0)) continue;
             if (!allowLower && (candidate.width != original.width || candidate.height != original.height ||
                     Math.abs(candidate.frameRate - original.frameRate) > 1)) continue;

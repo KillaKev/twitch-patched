@@ -91,7 +91,7 @@ final class BackupSource {
             retryAfter = 0;
             boolean wasReady = variants != null;
             long start = System.nanoTime();
-            HlsPlaylist playlist = loadOwned(channel, originalMaster, variant, false, parent, fetch,
+            HlsPlaylist playlist = loadOwned(channel, originalMaster, variant, true, parent, fetch,
                     start + TimeUnit.SECONDS.toNanos(8));
             retryAfter = 0;
             if (!wasReady && variants != null) android.util.Log.i("TwitchPatchesAds", "Alternate " + label + ": ready in "
