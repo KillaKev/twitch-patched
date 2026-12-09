@@ -1,0 +1,113 @@
+name: Upstream sync
+
+# Lurk fork: checks ryykitty/twitch-patched daily. A clean merge is built and tested and opened as a pull request
+# into dev; a conflicting one opens an issue. Nothing is published: Lurk compatibility has to be checked against
+# the Twitch APK first (docs/LURK_FORK.md), then scripts/lurk/release.sh publishes.
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: upstream-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+      packages: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: dev
+
+      - name: Merge upstream
+        id: sync
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          set +e
+          bash scripts/lurk/sync-upstream.sh
+          code=$?
+          set -e
+          if [ "$code" != 0 ] && [ "$code" != 2 ]; then exit "$code"; fi
+
+      - name: Setup Java
+        if: steps.sync.outputs.status == 'merged'
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Node.js
+        if: steps.sync.outputs.status == 'merged'
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Build and test
+        id: build
+        if: steps.sync.outputs.status == 'merged'
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          ./gradlew :patches:buildAndroid :patches:generatePatchesList :patches:test :extensions:twitch:testDebugUnitTest --no-daemon
+          node --test scripts/tests/react-native-*.test.cjs
+
+      - name: Open pull request
+        if: steps.sync.outputs.status == 'merged'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_VERSION: ${{ steps.sync.outputs.upstream_version }}
+          VERSION: ${{ steps.sync.outputs.version }}
+          BUILD: ${{ steps.build.outcome }}
+        run: |
+          branch="upstream-sync/v$UPSTREAM_VERSION"
+          git push --force origin "HEAD:refs/heads/$branch"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Upstream ryykitty/twitch-patched moved to v$UPSTREAM_VERSION. This branch merges it as **$VERSION**."
+            echo
+            echo "Build and tests: **$BUILD**"
+            echo
+            echo "Upstream commits:"
+            cat .git/upstream-commits.txt
+            echo
+            echo "Before releasing, check Lurk compatibility against the Twitch APK (docs/LURK_FORK.md),"
+            echo "then merge and run scripts/lurk/release.sh."
+          } > "$body"
+          if gh pr view "$branch" > /dev/null 2>&1; then
+            gh pr edit "$branch" --body-file "$body"
+          else
+            gh pr create --base dev --head "$branch" --title "Merge upstream v$UPSTREAM_VERSION" --body-file "$body"
+          fi
+
+      - name: Report conflicts
+        if: steps.sync.outputs.status == 'conflict'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          UPSTREAM_VERSION: ${{ steps.sync.outputs.upstream_version }}
+        run: |
+          title="Upstream v$UPSTREAM_VERSION needs a manual merge"
+          body="$RUNNER_TEMP/body.md"
+          {
+            echo "Merging ryykitty/twitch-patched (v$UPSTREAM_VERSION) into this fork conflicts in:"
+            echo
+            sed 's/^/- /' .git/upstream-conflicts.txt
+            echo
+            echo "Upstream commits:"
+            cat .git/upstream-commits.txt
+            echo
+            echo "Run scripts/lurk/sync-upstream.sh locally and resolve them (docs/LURK_FORK.md)."
+          } > "$body"
+          existing=$(gh issue list --state open --search "$title in:title" --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then gh issue edit "$existing" --body-file "$body"; else gh issue create --title "$title" --body-file "$body"; fi

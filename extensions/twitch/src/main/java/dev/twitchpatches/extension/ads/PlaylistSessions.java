@@ -9,8 +9,6 @@ import dev.twitchpatches.extension.ads.hls.Variant;
 import dev.twitchpatches.extension.ads.hls.MasterIdentity;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 final class PlaylistSessions implements AutoCloseable {
@@ -119,12 +117,12 @@ final class PlaylistSessions implements AutoCloseable {
         sessions.clear();
     }
 
-    private final class Session {
+    private final class Session implements ProxyWarm.Owner {
         final String channel;
         final String master;
         final Map<String, Variant> variants = new LinkedHashMap<>();
         final Map<String, LiveWindow> lanes = new LinkedHashMap<>();
-        BackupSource[] backups = newBackups();
+        BackupSource[] backups = BackupSource.defaults();
         volatile long lastAccess = System.nanoTime();
         volatile boolean stopped;
         BackupWarmup warmup;
@@ -134,11 +132,7 @@ final class PlaylistSessions implements AutoCloseable {
         // next refresh, so retries of sources that carry the ad can't use up the deadline before it.
         BackupSource sticky;
         boolean stickyLower;
-        // Lurk fork: keeps the proxied backup loaded between ad breaks (see BackupSource.keepWarm).
-        java.util.concurrent.ScheduledExecutorService proxyWarm;
-        volatile Variant watching;
-        volatile long lastAd;
-        volatile long lastProxyWarm;
+        ProxyWarm proxyWarm;
 
         Session(String channel, String master, HlsPlaylist playlist) {
             this.channel = channel; this.master = master;
@@ -150,37 +144,12 @@ final class PlaylistSessions implements AutoCloseable {
             for (Variant candidate : variants.values())
                 if (best == null || candidate.height > best.height) best = candidate;
             warmup = new BackupWarmup(backups, fetch, channel, master, request, best);
-            startProxyWarm(request);
+            if (proxyWarm == null) proxyWarm = ProxyWarm.start(this, channel, master, request, fetch);
         }
 
-        private void startProxyWarm(Request request) {
-            if (proxyWarm != null || !ProxyFetch.available()) return;
-            proxyWarm = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(task -> {
-                Thread thread = new Thread(task, "TwitchPatchProxyWarm"); thread.setDaemon(true); return thread;
-            });
-            // Runs from the start of playback (pre-rolls hit before any refresh otherwise). Outside breaks it
-            // refreshes every 20 s to keep the tunnel alive; during a break only until the proxied backup is ready,
-            // after which the break's own refreshes keep using it.
-            proxyWarm.scheduleWithFixedDelay(() -> {
-                Variant variant = watching;
-                BackupSource[] current = backups;
-                if (stopped || variant == null || !AdSettings.enabled(2) ||
-                        System.nanoTime() - lastAccess > TimeUnit.SECONDS.toNanos(30)) return;
-                boolean inBreak = System.nanoTime() - lastAd < TimeUnit.SECONDS.toNanos(10);
-                boolean due = System.nanoTime() - lastProxyWarm > TimeUnit.SECONDS.toNanos(20);
-                try {
-                    for (BackupSource source : current) {
-                        if (!source.proxied || (source.ready() && (inBreak || !due))) continue;
-                        source.keepWarm(channel, master, variant, request, fetch);
-                        lastProxyWarm = System.nanoTime();
-                    }
-                } catch (InterruptedException exception) { Thread.currentThread().interrupt(); }
-            }, 0, 2, TimeUnit.SECONDS);
-        }
-
-        private void stopProxyWarm() {
-            if (proxyWarm != null) { proxyWarm.shutdownNow(); proxyWarm = null; }
-        }
+        @Override public BackupSource[] backups() { return backups; }
+        @Override public boolean stopped() { return stopped; }
+        @Override public long lastAccess() { return lastAccess; }
 
         synchronized String media(Request request, String original, HlsPlaylist primary, Variant variant, boolean enabled) {
             if (stopped || request.isCancelled()) return original;
@@ -195,8 +164,7 @@ final class PlaylistSessions implements AutoCloseable {
             LiveWindow window = lanes.get(variant.uri);
             if (window == null) { window = new LiveWindow(); lanes.put(variant.uri, window); }
             if (warmup != null) warmup.watch(variant);
-            watching = variant;
-            if (needsReplacement) lastAd = System.nanoTime();
+            if (proxyWarm != null) proxyWarm.watch(variant, needsReplacement);
             window.absorb(primary, "main");
             window.advance(true);
             boolean backupUsed = false;
@@ -233,15 +201,7 @@ final class PlaylistSessions implements AutoCloseable {
                         }
                     }
                     if (!backupUsed) {
-                        List<BackupSource> lower = new ArrayList<>();
-                        for (BackupSource source : backups) if (source.lowerRendition(variant) != null) lower.add(source);
-                        lower.sort((left, right) -> {
-                            Variant a = left.lowerRendition(variant), b = right.lowerRendition(variant);
-                            if (a == null || b == null) return 0;
-                            int height = Integer.compare(b.height, a.height);
-                            return height != 0 ? height : Double.compare(b.frameRate, a.frameRate);
-                        });
-                        for (BackupSource source : lower) {
+                        for (BackupSource source : BackupSource.lowerFirst(backups, variant)) {
                             if (System.nanoTime() >= deadline) break;
                             HlsPlaylist backup = source.load(channel, master, variant, true, request, fetch, deadline);
                             if (backup == null || stopped || request.isCancelled()) continue;
@@ -272,32 +232,19 @@ final class PlaylistSessions implements AutoCloseable {
         synchronized void suspend() {
             if (warmup == null && lanes.isEmpty()) return;
             if (warmup != null) { warmup.close(); warmup = null; }
-            stopProxyWarm();
+            if (proxyWarm != null) { proxyWarm.close(); proxyWarm = null; }
             lanes.clear();
             for (BackupSource backup : backups) backup.close();
-            backups = newBackups();
+            backups = BackupSource.defaults();
             sticky = null;
         }
 
         synchronized void close() {
             stopped = true;
             if (warmup != null) warmup.close();
-            stopProxyWarm();
+            if (proxyWarm != null) { proxyWarm.close(); proxyWarm = null; }
             for (BackupSource backup : backups) backup.close();
         }
     }
 
-    private static BackupSource[] newBackups() {
-        // Lurk fork: anonymous popout and autoplay come right after the app's mobile_feed backup, because Twitch
-        // often puts a pre-roll in every backup requested with the app's identity.
-        BackupSource[] sources = {new BackupSource("mobile_feed"), new BackupSource("popout", true),
-                new BackupSource("autoplay", true), new BackupSource("popout"), new BackupSource("autoplay")};
-        if (!ProxyFetch.available()) return sources;
-        // Lurk fork: last resorts through the configured proxy. The signed-in request comes first: only it is offered
-        // 1440p (HEVC), and the proxy's location decides whether it carries an ad. The anonymous one caps at 1080p.
-        BackupSource[] withProxy = java.util.Arrays.copyOf(sources, sources.length + 2);
-        withProxy[sources.length] = new BackupSource("popout", false, true);
-        withProxy[sources.length + 1] = new BackupSource("popout", true, true);
-        return withProxy;
-    }
 }

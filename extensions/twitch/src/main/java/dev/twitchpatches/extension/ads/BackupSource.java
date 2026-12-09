@@ -133,6 +133,34 @@ final class BackupSource {
         return cached == null || closed ? null : Variant.match(cached, original, true);
     }
 
+    /** The backups tried for an ad break, in order. */
+    static BackupSource[] defaults() {
+        // Lurk fork: anonymous popout and autoplay come right after the app's mobile_feed backup, because Twitch
+        // often puts a pre-roll in every backup requested with the app's identity.
+        BackupSource[] sources = {new BackupSource("mobile_feed"), new BackupSource("popout", true),
+                new BackupSource("autoplay", true), new BackupSource("popout"), new BackupSource("autoplay")};
+        if (!ProxyFetch.available()) return sources;
+        // Lurk fork: last resorts through the configured proxy. The signed-in request comes first: only it is offered
+        // 1440p (HEVC), and the proxy's location decides whether it carries an ad. The anonymous one caps at 1080p.
+        BackupSource[] withProxy = java.util.Arrays.copyOf(sources, sources.length + 2);
+        withProxy[sources.length] = new BackupSource("popout", false, true);
+        withProxy[sources.length + 1] = new BackupSource("popout", true, true);
+        return withProxy;
+    }
+
+    /** Sources whose cached master has a lower rendition, best (height, then frame rate) first. */
+    static List<BackupSource> lowerFirst(BackupSource[] sources, Variant original) {
+        List<BackupSource> lower = new java.util.ArrayList<>();
+        for (BackupSource source : sources) if (source.lowerRendition(original) != null) lower.add(source);
+        lower.sort((left, right) -> {
+            Variant a = left.lowerRendition(original), b = right.lowerRendition(original);
+            if (a == null || b == null) return 0;
+            int height = Integer.compare(b.height, a.height);
+            return height != 0 ? height : Double.compare(b.frameRate, a.frameRate);
+        });
+        return lower;
+    }
+
     void close() {
         closed = true;
         TokenResult request = pending;
