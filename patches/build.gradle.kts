@@ -2,8 +2,8 @@ group = "dev.twitchpatches"
 
 patches {
     about {
-        name = "Twitch patches"
-        description = "Independent patches for Twitch on Android, compatible with Morphe."
+        name = "Twitch patches (Lurk-compatible fork)"
+        description = "Fork of ryykitty/twitch-patched whose shared base leaves Lurk's edits intact, so both sources can be patched together."
         source = providers.gradleProperty("patches.source").orNull
             ?: System.getenv("GITHUB_REPOSITORY")?.let { "https://github.com/$it" }
             ?: "local:twitch-patches"

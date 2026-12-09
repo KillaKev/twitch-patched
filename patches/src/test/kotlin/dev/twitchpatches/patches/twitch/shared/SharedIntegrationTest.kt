@@ -21,10 +21,12 @@ class SharedIntegrationTest {
         val selections = listOf(blockClientAdsPatch, blockStitchedAdsPatch, hideDisplayAdsPatch,
             autoClaimChannelPointsPatch, inspectPlaybackPatch, thirdPartyEmotesPatch,
             hideSubscriptionBannersPatch, hideTurboPromotionsPatch, reloadStreamPatch)
-        val required = setOf(settingsPatch, reactNativeBridgePatch, reactNativeAssetsPatch,
-            notificationRegistrationPatch)
+        val required = setOf(settingsPatch, reactNativeBridgePatch, reactNativeAssetsPatch)
         selections.forEach { patch ->
             assertTrue("${patch.name} omits shared integration", dependencies(patch).containsAll(required))
+            // Lurk fork: notification registration is left to Lurk's "Fix notifications".
+            assertTrue("${patch.name} pulls in notification registration",
+                notificationRegistrationPatch !in dependencies(patch))
         }
     }
 

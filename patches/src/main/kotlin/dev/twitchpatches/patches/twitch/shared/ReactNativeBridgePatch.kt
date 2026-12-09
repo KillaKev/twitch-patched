@@ -11,8 +11,6 @@ import com.android.tools.smali.dexlib2.iface.instruction.ReferenceInstruction
 import com.android.tools.smali.dexlib2.iface.reference.MethodReference
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethod
 import com.android.tools.smali.dexlib2.immutable.ImmutableMethodParameter
-import dev.twitchpatches.patches.twitch.playback.restoreNativePlaybackControls
-import dev.twitchpatches.patches.twitch.settings.restoreFeedNavigationTheme
 
 private const val RN = "Lcom/facebook/react/runtime/ReactInstance;"
 private const val RUNTIME = "Ldev/twitchpatches/extension/shared/ReactNativeRuntime;"
@@ -22,8 +20,8 @@ internal val reactNativeBridgePatch = bytecodePatch {
     dependsOn(twitchExtensionPatch, reactNativeAssetsPatch)
     execute {
         pinBundledReactNative()
-        restoreNativePlaybackControls()
-        restoreFeedNavigationTheme()
+        // Lurk fork: restoreNativePlaybackControls and restoreFeedNavigationTheme are skipped. Lurk's
+        // picture-in-picture patch edits the same theatre method, and the feed theme needs a bundle rewrite.
         val type = classDefBy(RN)
         val nativeSegment = type.methods.filter {
             it.parameterTypes.map { parameter -> parameter.toString() } ==

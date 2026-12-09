@@ -48,16 +48,32 @@ internal fun resolveUiInsetHooks(method: Method): List<UiInsetHook> {
         val index = code.indices.filter { code[it].opcode == Opcode.CONST_16 &&
             (code[it] as? NarrowLiteralInstruction)?.narrowLiteral == literal }.uniqueHook("fullscreen inset type mask $literal")
         val mask = (code[index] as OneRegisterInstruction).registerA
-        val call = code.getOrNull(index + 1)
+        val callIndex = skipMaskFilters(code, index + 1, mask)
+        val call = code.getOrNull(callIndex)
         val arguments = call as? FiveRegisterInstruction
         val reference = (call as? ReferenceInstruction)?.reference as? MethodReference
         require(call?.opcode == Opcode.INVOKE_VIRTUAL && arguments != null && arguments.registerCount == 2 &&
             arguments.registerD == mask && arguments.registerC != mask && reference != null &&
             reference.parameterTypes.map(CharSequence::toString) == listOf("I") && reference.returnType.startsWith("L") &&
-            code.getOrNull(index + 2)?.opcode == Opcode.MOVE_RESULT_OBJECT && view in 0..15 && mask in 0 until view) {
+            code.getOrNull(callIndex + 1)?.opcode == Opcode.MOVE_RESULT_OBJECT && view in 0..15 && mask in 0 until view) {
             "UI settings: fullscreen inset query changed."
         }
-        UiInsetHook(index + 1, mask, view)
+        UiInsetHook(callIndex, mask, view)
+    }
+}
+
+// Lurk fork: Lurk's "Fill screen" filters the same mask with a static call right after the constant. Skip such
+// filters (a static (..., I)I call whose result goes back into the mask) so both filters apply in turn.
+private fun skipMaskFilters(code: List<com.android.tools.smali.dexlib2.iface.instruction.Instruction>, start: Int, mask: Int): Int {
+    var index = start
+    while (true) {
+        val call = code.getOrNull(index)
+        val reference = (call as? ReferenceInstruction)?.reference as? MethodReference
+        val result = code.getOrNull(index + 1)
+        if (call == null || call.opcode !in setOf(Opcode.INVOKE_STATIC, Opcode.INVOKE_STATIC_RANGE) || reference == null ||
+            reference.returnType != "I" || reference.parameterTypes.lastOrNull()?.toString() != "I" ||
+            result?.opcode != Opcode.MOVE_RESULT || (result as OneRegisterInstruction).registerA != mask) return index
+        index += 2
     }
 }
 
