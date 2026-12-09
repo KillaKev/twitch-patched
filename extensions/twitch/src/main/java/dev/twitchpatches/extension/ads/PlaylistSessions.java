@@ -279,9 +279,11 @@ final class PlaylistSessions implements AutoCloseable {
         BackupSource[] sources = {new BackupSource("mobile_feed"), new BackupSource("popout", true),
                 new BackupSource("autoplay", true), new BackupSource("popout"), new BackupSource("autoplay")};
         if (!ProxyFetch.available()) return sources;
-        // Lurk fork: last resort, an anonymous popout playlist fetched through the configured proxy.
-        BackupSource[] withProxy = java.util.Arrays.copyOf(sources, sources.length + 1);
-        withProxy[sources.length] = new BackupSource("popout", true, true);
+        // Lurk fork: last resorts through the configured proxy. The signed-in request comes first: only it is offered
+        // 1440p (HEVC), and the proxy's location decides whether it carries an ad. The anonymous one caps at 1080p.
+        BackupSource[] withProxy = java.util.Arrays.copyOf(sources, sources.length + 2);
+        withProxy[sources.length] = new BackupSource("popout", false, true);
+        withProxy[sources.length + 1] = new BackupSource("popout", true, true);
         return withProxy;
     }
 }

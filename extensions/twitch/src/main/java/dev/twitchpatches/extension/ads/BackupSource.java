@@ -28,7 +28,7 @@ final class BackupSource {
     /** A proxied source fetches its master and media playlists through the configured proxy (ProxyFetch). */
     BackupSource(String playerType, boolean anonymous, boolean proxied) {
         this.playerType = playerType; this.anonymous = anonymous; this.proxied = proxied;
-        this.label = proxied ? playerType + "/proxy" : anonymous ? playerType + "/anonymous" : playerType;
+        this.label = proxied ? playerType + (anonymous ? "/proxy" : "/signed-in-proxy") : anonymous ? playerType + "/anonymous" : playerType;
     }
 
     private String fetchPlaylist(DirectFetch fetch, String url, Request parent, long deadline) throws InterruptedException {
