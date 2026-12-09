@@ -237,7 +237,12 @@ final class PlaylistSessions implements AutoCloseable {
     private static BackupSource[] newBackups() {
         // Lurk fork: anonymous popout and autoplay come right after the app's mobile_feed backup, because Twitch
         // often puts a pre-roll in every backup requested with the app's identity.
-        return new BackupSource[] {new BackupSource("mobile_feed"), new BackupSource("popout", true),
+        BackupSource[] sources = {new BackupSource("mobile_feed"), new BackupSource("popout", true),
                 new BackupSource("autoplay", true), new BackupSource("popout"), new BackupSource("autoplay")};
+        if (!ProxyFetch.available()) return sources;
+        // Lurk fork: last resort, an anonymous popout playlist fetched through the configured proxy.
+        BackupSource[] withProxy = java.util.Arrays.copyOf(sources, sources.length + 1);
+        withProxy[sources.length] = new BackupSource("popout", true, true);
+        return withProxy;
     }
 }

@@ -11,6 +11,7 @@ import java.util.concurrent.locks.ReentrantLock;
 final class BackupSource {
     final String playerType;
     final boolean anonymous;
+    final boolean proxied;
     final String label;
     private volatile List<Variant> variants;
     private final ReentrantLock loading = new ReentrantLock();
@@ -20,11 +21,20 @@ final class BackupSource {
     private volatile boolean closed;
     private long lastDiagnostic;
 
-    BackupSource(String playerType) { this(playerType, false); }
+    BackupSource(String playerType) { this(playerType, false, false); }
 
-    BackupSource(String playerType, boolean anonymous) {
-        this.playerType = playerType; this.anonymous = anonymous;
-        this.label = anonymous ? playerType + "/anonymous" : playerType;
+    BackupSource(String playerType, boolean anonymous) { this(playerType, anonymous, false); }
+
+    /** A proxied source fetches its master and media playlists through the configured proxy (ProxyFetch). */
+    BackupSource(String playerType, boolean anonymous, boolean proxied) {
+        this.playerType = playerType; this.anonymous = anonymous; this.proxied = proxied;
+        this.label = proxied ? playerType + "/proxy" : anonymous ? playerType + "/anonymous" : playerType;
+    }
+
+    private String fetchPlaylist(DirectFetch fetch, String url, Request parent, long deadline) throws InterruptedException {
+        if (!proxied) return fetch.playlist(url, parent, deadline);
+        if (parent.isCancelled()) return null;
+        return ProxyFetch.playlist(url, parent.getHeaders().get("User-Agent"), deadline);
     }
 
     HlsPlaylist load(String channel, String originalMaster, Variant original, boolean lower,
@@ -49,7 +59,7 @@ final class BackupSource {
             finally { pending = null; }
             if (closed || token == null || parent.isCancelled()) { diagnose("token unavailable"); coolDown(); return null; }
             String url = MasterIdentity.replaceToken(originalMaster, token.signature, token.value);
-            String text = fetch.playlist(url, parent, deadline);
+            String text = fetchPlaylist(fetch, url, parent, deadline);
             if (text == null) { diagnose("master fetch failed"); coolDown(); return null; }
             HlsPlaylist parsed = HlsPlaylist.parse(text, url);
             if (!parsed.supported || parsed.variants.isEmpty()) { diagnose("unsupported master"); coolDown(); return null; }
@@ -58,7 +68,7 @@ final class BackupSource {
         }
         Variant rendition = Variant.match(variants, original, lower);
         if (rendition == null) { diagnose("compatible rendition unavailable"); return null; }
-        String text = fetch.playlist(rendition.uri, parent, deadline);
+        String text = fetchPlaylist(fetch, rendition.uri, parent, deadline);
         if (text == null) { diagnose("media fetch failed"); variants = null; coolDown(); return null; }
         HlsPlaylist playlist = HlsPlaylist.parse(text, rendition.uri);
         if (!playlist.supported || playlist.ads || playlist.segments.isEmpty() ||
