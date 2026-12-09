@@ -138,6 +138,7 @@ final class PlaylistSessions implements AutoCloseable {
         java.util.concurrent.ScheduledExecutorService proxyWarm;
         volatile Variant watching;
         volatile long lastAd;
+        volatile long lastProxyWarm;
 
         Session(String channel, String master, HlsPlaylist playlist) {
             this.channel = channel; this.master = master;
@@ -158,16 +159,24 @@ final class PlaylistSessions implements AutoCloseable {
             proxyWarm = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(task -> {
                 Thread thread = new Thread(task, "TwitchPatchProxyWarm"); thread.setDaemon(true); return thread;
             });
+            // Runs from the start of playback (pre-rolls hit before any refresh otherwise). Outside breaks it
+            // refreshes every 20 s to keep the tunnel alive; during a break only until the proxied backup is ready,
+            // after which the break's own refreshes keep using it.
             proxyWarm.scheduleWithFixedDelay(() -> {
                 Variant variant = watching;
                 BackupSource[] current = backups;
                 if (stopped || variant == null || !AdSettings.enabled(2) ||
-                        System.nanoTime() - lastAccess > TimeUnit.SECONDS.toNanos(30) ||
-                        System.nanoTime() - lastAd < TimeUnit.SECONDS.toNanos(20)) return;
+                        System.nanoTime() - lastAccess > TimeUnit.SECONDS.toNanos(30)) return;
+                boolean inBreak = System.nanoTime() - lastAd < TimeUnit.SECONDS.toNanos(10);
+                boolean due = System.nanoTime() - lastProxyWarm > TimeUnit.SECONDS.toNanos(20);
                 try {
-                    for (BackupSource source : current) if (source.proxied) source.keepWarm(channel, master, variant, request, fetch);
+                    for (BackupSource source : current) {
+                        if (!source.proxied || (source.ready() && (inBreak || !due))) continue;
+                        source.keepWarm(channel, master, variant, request, fetch);
+                        lastProxyWarm = System.nanoTime();
+                    }
                 } catch (InterruptedException exception) { Thread.currentThread().interrupt(); }
-            }, 1, 20, TimeUnit.SECONDS);
+            }, 0, 2, TimeUnit.SECONDS);
         }
 
         private void stopProxyWarm() {

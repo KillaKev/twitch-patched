@@ -89,10 +89,19 @@ final class BackupSource {
         try {
             if (variants != null && expires - System.nanoTime() < TimeUnit.SECONDS.toNanos(45)) variants = null;
             retryAfter = 0;
-            loadOwned(channel, originalMaster, variant, false, parent, fetch,
-                    System.nanoTime() + TimeUnit.SECONDS.toNanos(8));
+            boolean wasReady = variants != null;
+            long start = System.nanoTime();
+            HlsPlaylist playlist = loadOwned(channel, originalMaster, variant, false, parent, fetch,
+                    start + TimeUnit.SECONDS.toNanos(8));
             retryAfter = 0;
+            if (!wasReady && variants != null) android.util.Log.i("TwitchPatchesAds", "Alternate " + label + ": ready in "
+                    + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) + " ms" + (playlist == null ? " (media pending)" : ""));
         } finally { loading.unlock(); }
+    }
+
+    /** True when the master playlist is cached and not close to expiring, so an ad break needs only a media fetch. */
+    boolean ready() {
+        return variants != null && expires - System.nanoTime() > TimeUnit.SECONDS.toNanos(45);
     }
 
     private void coolDown() { retryAfter = System.nanoTime() + TimeUnit.SECONDS.toNanos(3); }
