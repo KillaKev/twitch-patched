@@ -130,6 +130,10 @@ final class PlaylistSessions implements AutoCloseable {
         BackupWarmup warmup;
         int nextBackup;
         long lastLog;
+        // Lurk fork: the backup (and resolution mode) that last replaced an ad in this break. Tried first on the
+        // next refresh, so retries of sources that carry the ad can't use up the deadline before it.
+        BackupSource sticky;
+        boolean stickyLower;
 
         Session(String channel, String master, HlsPlaylist playlist) {
             this.channel = channel; this.master = master;
@@ -164,12 +168,18 @@ final class PlaylistSessions implements AutoCloseable {
                 if (warm != null) backupUsed = window.acceptCleanBackup(warm.playlist, warm.source);
                 long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(2200);
                 try {
+                    if (!backupUsed && sticky != null) {
+                        HlsPlaylist backup = sticky.load(channel, master, variant, stickyLower, request, fetch, deadline);
+                        if (backup != null && !stopped && !request.isCancelled() &&
+                                window.acceptCleanBackup(backup, sticky.label)) backupUsed = true;
+                        else sticky = null;
+                    }
                     for (int attempt = 0; !backupUsed && attempt < backups.length && System.nanoTime() < deadline; attempt++) {
                         int index = (nextBackup + attempt) % backups.length;
                         HlsPlaylist backup = backups[index].load(channel, master, variant, false, request, fetch, deadline);
                         if (backup == null || stopped || request.isCancelled()) continue;
                         if (window.acceptCleanBackup(backup, backups[index].label)) {
-                            backupUsed = true; nextBackup = index; break;
+                            backupUsed = true; nextBackup = index; sticky = backups[index]; stickyLower = false; break;
                         }
                     }
                     if (!backupUsed) {
@@ -185,7 +195,9 @@ final class PlaylistSessions implements AutoCloseable {
                             if (System.nanoTime() >= deadline) break;
                             HlsPlaylist backup = source.load(channel, master, variant, true, request, fetch, deadline);
                             if (backup == null || stopped || request.isCancelled()) continue;
-                            if (window.acceptCleanBackup(backup, source.label)) { backupUsed = true; break; }
+                            if (window.acceptCleanBackup(backup, source.label)) {
+                                backupUsed = true; sticky = source; stickyLower = true; break;
+                            }
                         }
                     }
                     if (!backupUsed && !stopped && !request.isCancelled() && warmup != null) {
@@ -195,6 +207,7 @@ final class PlaylistSessions implements AutoCloseable {
                     if (!backupUsed) nextBackup = (nextBackup + 1) % backups.length;
                 } catch (InterruptedException exception) { Thread.currentThread().interrupt(); return original; }
             }
+            if (!needsReplacement) sticky = null;
             String result = window.finish(primary, backupUsed);
             if (result == null) lanes.remove(variant.uri);
             if (System.nanoTime() - lastLog > TimeUnit.SECONDS.toNanos(15)) {
@@ -211,6 +224,7 @@ final class PlaylistSessions implements AutoCloseable {
             lanes.clear();
             for (BackupSource backup : backups) backup.close();
             backups = newBackups();
+            sticky = null;
         }
 
         synchronized void close() {
