@@ -79,6 +79,22 @@ final class BackupSource {
         return playlist;
     }
 
+    /**
+     * Lurk fork: refreshes a proxied backup outside ad breaks with a generous deadline, so the slow token, master and
+     * tunnel setup are already done when an ad starts and only one media refresh is left inside the 2.2 s deadline.
+     */
+    void keepWarm(String channel, String originalMaster, Variant variant, Request parent, DirectFetch fetch)
+            throws InterruptedException {
+        if (closed || !loading.tryLock(1, TimeUnit.SECONDS)) return;
+        try {
+            if (variants != null && expires - System.nanoTime() < TimeUnit.SECONDS.toNanos(45)) variants = null;
+            retryAfter = 0;
+            loadOwned(channel, originalMaster, variant, false, parent, fetch,
+                    System.nanoTime() + TimeUnit.SECONDS.toNanos(8));
+            retryAfter = 0;
+        } finally { loading.unlock(); }
+    }
+
     private void coolDown() { retryAfter = System.nanoTime() + TimeUnit.SECONDS.toNanos(3); }
 
     private void diagnose(String category) {

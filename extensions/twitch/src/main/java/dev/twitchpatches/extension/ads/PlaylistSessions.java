@@ -134,6 +134,10 @@ final class PlaylistSessions implements AutoCloseable {
         // next refresh, so retries of sources that carry the ad can't use up the deadline before it.
         BackupSource sticky;
         boolean stickyLower;
+        // Lurk fork: keeps the proxied backup loaded between ad breaks (see BackupSource.keepWarm).
+        java.util.concurrent.ScheduledExecutorService proxyWarm;
+        volatile Variant watching;
+        volatile long lastAd;
 
         Session(String channel, String master, HlsPlaylist playlist) {
             this.channel = channel; this.master = master;
@@ -145,6 +149,29 @@ final class PlaylistSessions implements AutoCloseable {
             for (Variant candidate : variants.values())
                 if (best == null || candidate.height > best.height) best = candidate;
             warmup = new BackupWarmup(backups, fetch, channel, master, request, best);
+            if (watching == null) watching = best;
+            startProxyWarm(request);
+        }
+
+        private void startProxyWarm(Request request) {
+            if (proxyWarm != null || !ProxyFetch.available()) return;
+            proxyWarm = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(task -> {
+                Thread thread = new Thread(task, "TwitchPatchProxyWarm"); thread.setDaemon(true); return thread;
+            });
+            proxyWarm.scheduleWithFixedDelay(() -> {
+                Variant variant = watching;
+                BackupSource[] current = backups;
+                if (stopped || variant == null || !AdSettings.enabled(2) ||
+                        System.nanoTime() - lastAccess > TimeUnit.SECONDS.toNanos(30) ||
+                        System.nanoTime() - lastAd < TimeUnit.SECONDS.toNanos(20)) return;
+                try {
+                    for (BackupSource source : current) if (source.proxied) source.keepWarm(channel, master, variant, request, fetch);
+                } catch (InterruptedException exception) { Thread.currentThread().interrupt(); }
+            }, 1, 20, TimeUnit.SECONDS);
+        }
+
+        private void stopProxyWarm() {
+            if (proxyWarm != null) { proxyWarm.shutdownNow(); proxyWarm = null; }
         }
 
         synchronized String media(Request request, String original, HlsPlaylist primary, Variant variant, boolean enabled) {
@@ -160,6 +187,8 @@ final class PlaylistSessions implements AutoCloseable {
             LiveWindow window = lanes.get(variant.uri);
             if (window == null) { window = new LiveWindow(); lanes.put(variant.uri, window); }
             if (warmup != null) warmup.watch(variant);
+            watching = variant;
+            if (needsReplacement) lastAd = System.nanoTime();
             window.absorb(primary, "main");
             window.advance(true);
             boolean backupUsed = false;
@@ -221,6 +250,7 @@ final class PlaylistSessions implements AutoCloseable {
         synchronized void suspend() {
             if (warmup == null && lanes.isEmpty()) return;
             if (warmup != null) { warmup.close(); warmup = null; }
+            stopProxyWarm();
             lanes.clear();
             for (BackupSource backup : backups) backup.close();
             backups = newBackups();
@@ -230,6 +260,7 @@ final class PlaylistSessions implements AutoCloseable {
         synchronized void close() {
             stopped = true;
             if (warmup != null) warmup.close();
+            stopProxyWarm();
             for (BackupSource backup : backups) backup.close();
         }
     }
