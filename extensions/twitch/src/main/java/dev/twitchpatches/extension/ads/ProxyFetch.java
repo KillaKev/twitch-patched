@@ -40,7 +40,7 @@ final class ProxyFetch {
         if (proxy == null) return null;
         URI uri;
         try { uri = URI.create(url); } catch (IllegalArgumentException error) { return null; }
-        if (!HlsPlaylist.twitchUri(uri) || !"https".equalsIgnoreCase(uri.getScheme())) return null;
+        if (!HlsPlaylist.twitchUri(uri) || !"https".equalsIgnoreCase(uri.getScheme())) { log("not a Twitch https URL"); return null; }
         String host = uri.getHost();
         int port = uri.getPort() > 0 ? uri.getPort() : 443;
         String key = host + ':' + port;
@@ -57,13 +57,13 @@ final class ProxyFetch {
         Connection fresh = null;
         try {
             fresh = Connection.open(proxy, host, port, deadline);
-            if (fresh == null) return null;
+            if (fresh == null) { log("tunnel closed"); return null; }
             Response response = fresh.get(host, path, agent, deadline);
-            if (response == null) { fresh.close(); return null; }
+            if (response == null) { fresh.close(); log("incomplete response"); return null; }
             return finish(key, fresh, response);
         } catch (IOException | RuntimeException error) {
             if (fresh != null) fresh.close();
-            log(error.getClass().getSimpleName());
+            log(error.getClass().getSimpleName() + (error.getMessage() == null ? "" : ": " + error.getMessage()));
             return null;
         }
     }

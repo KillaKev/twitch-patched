@@ -211,6 +211,16 @@ final class PlaylistSessions implements AutoCloseable {
                                 window.acceptCleanBackup(backup, sticky.label)) backupUsed = true;
                         else sticky = null;
                     }
+                    // Lurk fork: a proxied backup that is already loaded goes first; it needs one quick refresh, while
+                    // the direct ones usually carry the same ad and would use up the deadline before it is reached.
+                    for (BackupSource source : backups) {
+                        if (backupUsed || !source.proxied || source == sticky || !source.ready() ||
+                                System.nanoTime() >= deadline) continue;
+                        HlsPlaylist backup = source.load(channel, master, variant, false, request, fetch, deadline);
+                        if (backup != null && !stopped && !request.isCancelled() && window.acceptCleanBackup(backup, source.label)) {
+                            backupUsed = true; sticky = source; stickyLower = false;
+                        }
+                    }
                     for (int attempt = 0; !backupUsed && attempt < backups.length && System.nanoTime() < deadline; attempt++) {
                         int index = (nextBackup + attempt) % backups.length;
                         HlsPlaylist backup = backups[index].load(channel, master, variant, false, request, fetch, deadline);
@@ -248,7 +258,8 @@ final class PlaylistSessions implements AutoCloseable {
             String result = window.finish(primary, backupUsed);
             if (result == null) lanes.remove(variant.uri);
             if (System.nanoTime() - lastLog > TimeUnit.SECONDS.toNanos(15)) {
-                Log.i("TwitchPatchesAds", needsReplacement ? (backupUsed ? "Ad replacement playlist accepted; primaryAds=" + primary.ads :
+                Log.i("TwitchPatchesAds", needsReplacement ? (backupUsed ? "Ad replacement playlist accepted; primaryAds=" + primary.ads
+                        + (sticky != null ? "; source=" + sticky.label + (stickyLower ? " (lower)" : "") : "") :
                         "Ad detected; blocking incomplete, original media retained") : "IVS live media playlist observed");
                 lastLog = System.nanoTime();
             }

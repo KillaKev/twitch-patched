@@ -33,7 +33,7 @@ final class BackupSource {
 
     private String fetchPlaylist(DirectFetch fetch, String url, Request parent, long deadline) throws InterruptedException {
         if (!proxied) return fetch.playlist(url, parent, deadline);
-        if (parent.isCancelled()) return null;
+        if (parent.isCancelled()) { diagnose("request cancelled"); return null; }
         return ProxyFetch.playlist(url, parent.getHeaders().get("User-Agent"), deadline);
     }
 
