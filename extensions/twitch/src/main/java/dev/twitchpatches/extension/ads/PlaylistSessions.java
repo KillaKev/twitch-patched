@@ -216,7 +216,10 @@ final class PlaylistSessions implements AutoCloseable {
                     for (BackupSource source : backups) {
                         if (backupUsed || !source.proxied || source == sticky || !source.ready() ||
                                 System.nanoTime() >= deadline) continue;
-                        HlsPlaylist backup = source.load(channel, master, variant, false, request, fetch, deadline);
+                        // Capped: a warm proxy answers in ~0.3 s; a cold tunnel (new channel or rendition) must not
+                        // hold the player's request until it gives up.
+                        long proxyDeadline = Math.min(deadline, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(900));
+                        HlsPlaylist backup = source.load(channel, master, variant, false, request, fetch, proxyDeadline);
                         if (backup != null && !stopped && !request.isCancelled() && window.acceptCleanBackup(backup, source.label)) {
                             backupUsed = true; sticky = source; stickyLower = false;
                         }

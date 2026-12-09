@@ -69,7 +69,12 @@ final class BackupSource {
         Variant rendition = Variant.match(variants, original, lower);
         if (rendition == null) { diagnose("compatible rendition unavailable; playing " + describe(original) + "; offered " + describe(variants)); return null; }
         String text = fetchPlaylist(fetch, rendition.uri, parent, deadline);
-        if (text == null) { diagnose("media fetch failed"); variants = null; coolDown(); return null; }
+        if (text == null) {
+            diagnose("media fetch failed");
+            // A proxied fetch usually fails on its capped deadline; keep its master (the warm thread refreshes it).
+            if (!proxied) { variants = null; coolDown(); }
+            return null;
+        }
         HlsPlaylist playlist = HlsPlaylist.parse(text, rendition.uri);
         if (!playlist.supported || playlist.ads || playlist.segments.isEmpty() ||
                 playlist.segments.stream().anyMatch(segment -> segment.liveSequence == null)) {
