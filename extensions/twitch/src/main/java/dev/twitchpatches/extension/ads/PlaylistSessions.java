@@ -168,7 +168,7 @@ final class PlaylistSessions implements AutoCloseable {
                         int index = (nextBackup + attempt) % backups.length;
                         HlsPlaylist backup = backups[index].load(channel, master, variant, false, request, fetch, deadline);
                         if (backup == null || stopped || request.isCancelled()) continue;
-                        if (window.acceptCleanBackup(backup, backups[index].playerType)) {
+                        if (window.acceptCleanBackup(backup, backups[index].label)) {
                             backupUsed = true; nextBackup = index; break;
                         }
                     }
@@ -185,7 +185,7 @@ final class PlaylistSessions implements AutoCloseable {
                             if (System.nanoTime() >= deadline) break;
                             HlsPlaylist backup = source.load(channel, master, variant, true, request, fetch, deadline);
                             if (backup == null || stopped || request.isCancelled()) continue;
-                            if (window.acceptCleanBackup(backup, source.playerType)) { backupUsed = true; break; }
+                            if (window.acceptCleanBackup(backup, source.label)) { backupUsed = true; break; }
                         }
                     }
                     if (!backupUsed && !stopped && !request.isCancelled() && warmup != null) {
@@ -221,6 +221,9 @@ final class PlaylistSessions implements AutoCloseable {
     }
 
     private static BackupSource[] newBackups() {
-        return new BackupSource[] {new BackupSource("mobile_feed"), new BackupSource("popout"), new BackupSource("autoplay")};
+        // Lurk fork: anonymous popout and autoplay come right after the app's mobile_feed backup, because Twitch
+        // often puts a pre-roll in every backup requested with the app's identity.
+        return new BackupSource[] {new BackupSource("mobile_feed"), new BackupSource("popout", true),
+                new BackupSource("autoplay", true), new BackupSource("popout"), new BackupSource("autoplay")};
     }
 }

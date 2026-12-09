@@ -90,7 +90,7 @@ final class BackupWarmup implements AutoCloseable {
                 HlsPlaylist playlist = sources[index].load(channel, master, variant, false, request, fetch, deadline);
                 if (playlist == null) continue;
                 preferred = index;
-                return new Snapshot(playlist, sources[index].playerType);
+                return new Snapshot(playlist, sources[index].label);
             }
             preferred = (preferred + 1) % sources.length;
             return null;

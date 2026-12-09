@@ -1,7 +1,7 @@
 {
-  "created_at": "2026-12-09T19:34:31",
-  "description": "Lurk-compatible fork of ryykitty/twitch-patched 1.6.0-dev.2.\n\n* Shared base no longer rewrites the Hermes bundle, edits picture-in-picture playback or notification registration, so Lurk's patches still apply.\n* UI settings accepts Lurk's Fill screen inset filter.\n* Dropped from upstream: light-theme Home feed, background audio on DJ channels.\n\nUse with Lurk. Enable only the ryykitty features Lurk lacks; turn off Lurk's Avoid stitched ads and Mute live ads.",
-  "download_url": "https://github.com/KillaKev/twitch-patched/releases/download/v1.6.0-dev.2-lurk.1/patches-1.6.0-dev.2-lurk.1.mpp",
+  "created_at": "2026-12-09T20:04:36",
+  "description": "Lurk-compatible fork of ryykitty/twitch-patched 1.6.0-dev.2.\n\n### Changes in lurk.2\n* Block stream ads falls back to anonymous popout and autoplay backups when Twitch puts the ad in every backup requested with the app's identity. Only Twitch's own GraphQL endpoint is contacted, with the channel name and a per-process device ID.\n\n### Fork changes\n* Shared base no longer rewrites the Hermes bundle, edits picture-in-picture playback or notification registration, so Lurk's patches still apply.\n* UI settings accepts Lurk's Fill screen inset filter.\n* Dropped from upstream: light-theme Home feed, background audio on DJ channels.\n\nUse with Lurk. Enable only the ryykitty features Lurk lacks. In Lurk, turn off Avoid stitched ads; keep Mute live ads on as a fallback for streamer-run breaks that reach every viewer.",
+  "download_url": "https://github.com/KillaKev/twitch-patched/releases/download/v1.6.0-dev.2-lurk.2/patches-1.6.0-dev.2-lurk.2.mpp",
   "signature_download_url": "",
-  "version": "1.6.0-dev.2-lurk.1"
+  "version": "1.6.0-dev.2-lurk.2"
 }

@@ -10,6 +10,8 @@ import java.util.concurrent.locks.ReentrantLock;
 
 final class BackupSource {
     final String playerType;
+    final boolean anonymous;
+    final String label;
     private volatile List<Variant> variants;
     private final ReentrantLock loading = new ReentrantLock();
     private long expires;
@@ -18,7 +20,12 @@ final class BackupSource {
     private volatile boolean closed;
     private long lastDiagnostic;
 
-    BackupSource(String playerType) { this.playerType = playerType; }
+    BackupSource(String playerType) { this(playerType, false); }
+
+    BackupSource(String playerType, boolean anonymous) {
+        this.playerType = playerType; this.anonymous = anonymous;
+        this.label = anonymous ? playerType + "/anonymous" : playerType;
+    }
 
     HlsPlaylist load(String channel, String originalMaster, Variant original, boolean lower,
             Request parent, DirectFetch fetch, long deadline) throws InterruptedException {
@@ -32,7 +39,8 @@ final class BackupSource {
             Request parent, DirectFetch fetch, long deadline) throws InterruptedException {
         if (closed || System.nanoTime() < retryAfter || System.nanoTime() >= deadline) return null;
         if (variants == null || System.nanoTime() >= expires) {
-            TokenResult request = AdRuntime.requestToken(channel, playerType);
+            TokenResult request = anonymous ? AnonymousTokens.request(channel, playerType)
+                    : AdRuntime.requestToken(channel, playerType);
             pending = request;
             TokenResult.Token token;
             try { token = request.await(Math.max(1, Math.min(1200,
@@ -65,7 +73,7 @@ final class BackupSource {
 
     private void diagnose(String category) {
         if (System.nanoTime() - lastDiagnostic < TimeUnit.SECONDS.toNanos(5)) return;
-        android.util.Log.i("TwitchPatchesAds", "Alternate " + playerType + ": " + category);
+        android.util.Log.i("TwitchPatchesAds", "Alternate " + label + ": " + category);
         lastDiagnostic = System.nanoTime();
     }
 
