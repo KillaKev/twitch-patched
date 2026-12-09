@@ -67,7 +67,7 @@ final class BackupSource {
             expires = System.nanoTime() + TimeUnit.MINUTES.toNanos(2);
         }
         Variant rendition = Variant.match(variants, original, lower);
-        if (rendition == null) { diagnose("compatible rendition unavailable"); return null; }
+        if (rendition == null) { diagnose("compatible rendition unavailable; playing " + describe(original) + "; offered " + describe(variants)); return null; }
         String text = fetchPlaylist(fetch, rendition.uri, parent, deadline);
         if (text == null) { diagnose("media fetch failed"); variants = null; coolDown(); return null; }
         HlsPlaylist playlist = HlsPlaylist.parse(text, rendition.uri);
@@ -102,6 +102,17 @@ final class BackupSource {
     /** True when the master playlist is cached and not close to expiring, so an ad break needs only a media fetch. */
     boolean ready() {
         return variants != null && expires - System.nanoTime() > TimeUnit.SECONDS.toNanos(45);
+    }
+
+    private static String describe(Variant variant) {
+        return variant.height == 0 ? "audio/" + variant.codec
+                : variant.width + "x" + variant.height + "@" + Math.round(variant.frameRate) + "/" + variant.codec;
+    }
+
+    private static String describe(List<Variant> list) {
+        StringBuilder text = new StringBuilder();
+        for (Variant variant : list) text.append(text.length() == 0 ? "" : ",").append(describe(variant));
+        return text.toString();
     }
 
     private void coolDown() { retryAfter = System.nanoTime() + TimeUnit.SECONDS.toNanos(3); }

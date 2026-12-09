@@ -150,7 +150,6 @@ final class PlaylistSessions implements AutoCloseable {
             for (Variant candidate : variants.values())
                 if (best == null || candidate.height > best.height) best = candidate;
             warmup = new BackupWarmup(backups, fetch, channel, master, request, best);
-            if (watching == null) watching = best;
             startProxyWarm(request);
         }
 
