@@ -46,7 +46,13 @@ test('highlight selectors preserve other events, selection, notifications and th
         for (let i = 0; i < 4; i++) {
             f.preferences.hide_hype_trains = true;
             const filtered = select(s => s);
-            assert.deepEqual(Array.from(filtered.highlights), [drops, poll]);
+            // Lurk fork: hype trains stay in the list, hidden and unpinned, so services that look them up stop re-adding them.
+            assert.equal(filtered.highlights.length, 3);
+            const hiddenTrain = filtered.highlights[0];
+            assert.equal(hiddenTrain.id, 'train'); assert.equal(hiddenTrain.event, train.event);
+            assert.equal(hiddenTrain.hidden, true); assert.equal(hiddenTrain.sticky, false);
+            assert.equal(train.hidden, undefined, 'the store entry itself is not modified');
+            assert.equal(filtered.highlights[1], drops); assert.equal(filtered.highlights[2], poll);
             assert.equal(filtered.currentIndex, 1);
             assert.deepEqual(Array.from(filtered.notifications), ['poll']);
             assert.equal(filtered.trackedHighlightIDs, state.trackedHighlightIDs);
@@ -56,7 +62,7 @@ test('highlight selectors preserve other events, selection, notifications and th
         }
         f.preferences.hide_hype_trains = true;
         current = {...state, highlights: [train], currentIndex: 0};
-        assert.equal(select(s => s.highlights.length), 0);
+        assert.equal(select(s => s.highlights.filter(item => !item.hidden).length), 0);
         assert.equal(select(s => s.currentIndex), 0);
         current = {...state, highlights: [drops, poll], currentIndex: 1};
         assert.equal(select(s => s), current);
@@ -104,4 +110,27 @@ test('carousel dispatch maps visible indices without changing ID-based actions o
     }
     assert.equal(state.highlights, entries);
     assert.equal(state.currentIndex, 2);
+});
+
+test('dispatch wrapper keeps its identity while highlight state changes', () => {
+    const f = fixture();
+    // useMemo with dependency tracking, one component instance, hooks in call order.
+    let slots = [], index = 0;
+    f.React.useMemo = (factory, deps) => {
+        const slot = slots[index];
+        if (slot && slot.deps.length === deps.length && slot.deps.every((dep, i) => dep === deps[i])) { index++; return slot.value; }
+        const value = factory(); slots[index++] = {value, deps}; return value;
+    };
+    const requireModule = () => ({hypeTrainHighlightRegistration: {type: 'hype'}});
+    let current = {highlights: [{id: 'train', event: {type: 'hype'}}, {id: 'poll', event: {type: 'poll'}}], currentIndex: 0};
+    f.adapters.useMaybeHighlightSelector(select => current && select(current), f.React, null, requireModule);
+    const calls = [], dispatch = action => calls.push(action);
+    const useDispatch = f.adapters.useHighlightDispatch(() => dispatch, f.React, null, requireModule);
+    f.preferences.hide_hype_trains = true;
+    index = 0; const first = useDispatch();
+    current = {...current, highlights: [...current.highlights, {id: 'drops', event: {type: 'drops'}}]};
+    index = 0; const second = useDispatch();
+    assert.equal(second, first, 'a new wrapper per state change re-runs effects that depend on dispatch');
+    second({type: 'set-current-index', index: 1});
+    assert.equal(calls.at(-1).index, 2, 'maps against the latest state');
 });
