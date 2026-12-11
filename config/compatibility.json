@@ -24,10 +24,34 @@
   ],
   "targets": [
     {
+      "versionName": "32.4.0",
+      "versionCode": 3204006,
+      "status": "supported",
+      "primary": true,
+      "evaluatedAbis": [
+        "arm64-v8a"
+      ],
+      "deviceAndroidApis": null,
+      "original": {
+        "bundleSha256": "7b2391a4f2c286ba28d3d20d7112ce1d2a78fb6f0b499c306892de97a4b19d23",
+        "baseSha256": "9e005792f025f07552a649533053046dab1156e48d46007f0dfd8a15a0dfd666",
+        "signerCertificateSha256": "1338f9b049893cc70b78432a177582f90bd4bc6296ea4ed35bcc7df59687ac53"
+      },
+      "verification": {
+        "evidence": "All twelve default patches applied with fingerprint validation on the APKMirror split bundle. Twitch raised the minimum Android version to API 32 in this release. Full DEX rebuild and SDK audit were not run for this target.",
+        "deviceAcceptance": "A side-by-side clone built with Block stream ads, UI settings, Favorite emotes and the badges patch next to Lurk 1.25.0 was launched on one arm64 Android device: playback, chat, emotes, badges and ad replacement through a backup proxy worked. The other patches were not device tested on this build."
+      },
+      "evaluatedArtifact": {
+        "date": "2026-12-10",
+        "build": "Morphe Desktop CLI 2.7.0-dev.2",
+        "patchesApplied": 12
+      }
+    },
+    {
       "versionName": "32.3.0",
       "versionCode": 3203006,
       "status": "supported",
-      "primary": true,
+      "primary": false,
       "evaluatedAbis": [
         "arm64-v8a"
       ],

@@ -19,6 +19,8 @@ final class BackupSource {
     private long retryAfter;
     private volatile TokenResult pending;
     private volatile boolean closed;
+    /** Set once keepWarm has fetched a clean media playlist, so the tunnel to the media host exists too. */
+    volatile boolean warmed;
     private long lastDiagnostic;
 
     BackupSource(String playerType) { this(playerType, false, false); }
@@ -99,6 +101,7 @@ final class BackupSource {
             HlsPlaylist playlist = loadOwned(channel, originalMaster, variant, true, parent, fetch,
                     start + TimeUnit.SECONDS.toNanos(8));
             retryAfter = 0;
+            if (playlist != null) warmed = true;
             if (!wasReady && variants != null) android.util.Log.i("TwitchPatchesAds", "Alternate " + label + ": ready in "
                     + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start) + " ms" + (playlist == null ? " (media pending)" : ""));
         } finally { loading.unlock(); }

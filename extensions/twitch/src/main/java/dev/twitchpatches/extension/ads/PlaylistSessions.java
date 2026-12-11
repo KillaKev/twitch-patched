@@ -144,7 +144,7 @@ final class PlaylistSessions implements AutoCloseable {
             for (Variant candidate : variants.values())
                 if (best == null || candidate.height > best.height) best = candidate;
             warmup = new BackupWarmup(backups, fetch, channel, master, request, best);
-            if (proxyWarm == null) proxyWarm = ProxyWarm.start(this, channel, master, request, fetch);
+            if (proxyWarm == null) proxyWarm = ProxyWarm.start(this, channel, master, request, fetch, best);
         }
 
         @Override public BackupSource[] backups() { return backups; }
@@ -223,7 +223,7 @@ final class PlaylistSessions implements AutoCloseable {
             if (System.nanoTime() - lastLog > TimeUnit.SECONDS.toNanos(15)) {
                 Log.i("TwitchPatchesAds", needsReplacement ? (backupUsed ? "Ad replacement playlist accepted; primaryAds=" + primary.ads
                         + (sticky != null ? "; source=" + sticky.label + (stickyLower ? " (lower)" : "") : "") :
-                        "Ad detected; blocking incomplete, original media retained") : "IVS live media playlist observed");
+                        "Ad detected; blocking incomplete, original media retained; cancelled=" + request.isCancelled()) : "IVS live media playlist observed");
                 lastLog = System.nanoTime();
             }
             return result == null ? original : result;

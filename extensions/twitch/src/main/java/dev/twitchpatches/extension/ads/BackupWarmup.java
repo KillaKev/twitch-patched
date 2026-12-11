@@ -87,6 +87,8 @@ final class BackupWarmup implements AutoCloseable {
         @Override public Snapshot load(Variant variant, long deadline) throws InterruptedException {
             for (int attempt = 0; attempt < sources.length && System.nanoTime() < deadline; attempt++) {
                 int index = (preferred + attempt) % sources.length;
+                // Lurk fork: ProxyWarm owns the proxied sources; polling them here only holds their lock.
+                if (sources[index].proxied) continue;
                 HlsPlaylist playlist = sources[index].load(channel, master, variant, false, request, fetch, deadline);
                 if (playlist == null) continue;
                 preferred = index;
