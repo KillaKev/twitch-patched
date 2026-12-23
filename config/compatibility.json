@@ -24,10 +24,34 @@
   ],
   "targets": [
     {
+      "versionName": "32.5.0",
+      "versionCode": 3205006,
+      "status": "supported",
+      "primary": true,
+      "evaluatedAbis": [
+        "arm64-v8a"
+      ],
+      "deviceAndroidApis": null,
+      "original": {
+        "bundleSha256": "f76cfb30cafe3f55636ad9eb39d9fff8df2741d062a4a930cddfe9f58d721506",
+        "baseSha256": "a1b1182e44929c111051ee54c694040bcb051031aa6d71b361e539c58cae2f10",
+        "signerCertificateSha256": "1338f9b049893cc70b78432a177582f90bd4bc6296ea4ed35bcc7df59687ac53"
+      },
+      "verification": {
+        "evidence": "All twelve default patches applied with fingerprint validation on the APKMirror split bundle. Block stream ads, UI settings and the badges patch also applied next to Lurk 1.30.0. Favorite emotes does not apply next to Lurk 1.26.0 or later, which has its own favorites in the emote picker. Full DEX rebuild and SDK audit were not run for this target.",
+        "deviceAcceptance": "Device testing pending for this build."
+      },
+      "evaluatedArtifact": {
+        "date": "2026-12-23",
+        "build": "Morphe Desktop CLI 2.7.0-dev.2",
+        "patchesApplied": 12
+      }
+    },
+    {
       "versionName": "32.4.0",
       "versionCode": 3204006,
       "status": "supported",
-      "primary": true,
+      "primary": false,
       "evaluatedAbis": [
         "arm64-v8a"
       ],
